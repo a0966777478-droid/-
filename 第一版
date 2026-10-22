@@ -1,0 +1,955 @@
+```html
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>迷霧古宅：遺忘之迴響 (Echoes of the Forgotten Estate)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Noto+Serif+TC:wght@400;600;900&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Noto Serif TC', serif;
+      background-color: #050505;
+      color: #d1d5db;
+      overflow-x: hidden;
+      user-select: none;
+    }
+    .font-cinzel {
+      font-family: 'Cinzel', serif;
+    }
+    
+    /* Dynamic SpotLight Effect */
+    #flashlight-overlay {
+      pointer-events: none;
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      background: radial-gradient(circle 180px at var(--cursor-x, 50%) var(--cursor-y, 50%), transparent 0%, rgba(3, 3, 4, 0.88) 60%, rgba(0, 0, 0, 0.98) 100%);
+      transition: opacity 0.3s ease;
+    }
+    
+    #flashlight-overlay.off {
+      background: rgba(0, 0, 0, 0.98);
+    }
+
+    /* Screen Glitch & Flickers */
+    @keyframes glitch {
+      0% { transform: translate(0) }
+      20% { transform: translate(-3px, 3px) }
+      40% { transform: translate(-3px, -3px) }
+      60% { transform: translate(3px, 3px) }
+      80% { transform: translate(3px, -3px) }
+      100% { transform: translate(0) }
+    }
+
+    .glitch-active {
+      animation: glitch 0.25s infinite;
+      filter: hue-rotate(90deg) contrast(150%);
+    }
+
+    @keyframes flicker {
+      0%, 100% { opacity: 1; }
+      41% { opacity: 1; }
+      42% { opacity: 0.2; }
+      43% { opacity: 0.8; }
+      45% { opacity: 0.3; }
+      46% { opacity: 1; }
+      80% { opacity: 0.9; }
+      81% { opacity: 0.1; }
+      82% { opacity: 0.8; }
+    }
+
+    .flicker-anim {
+      animation: flicker 4s infinite;
+    }
+
+    /* Red vignette for low sanity/HP */
+    .sanity-warning {
+      box-shadow: inset 0 0 80px rgba(180, 10, 10, 0.6);
+      animation: pulse-red 1.5s infinite alternate;
+    }
+
+    @keyframes pulse-red {
+      0% { box-shadow: inset 0 0 40px rgba(150, 0, 0, 0.4); }
+      100% { box-shadow: inset 0 0 100px rgba(220, 0, 0, 0.8); }
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0d0d0d;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #374151;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #9ca3af;
+    }
+
+    /* Fog Canvas Background */
+    #fog-canvas {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 10;
+      opacity: 0.45;
+    }
+
+    .border-gothic {
+      border: 1px solid #2a2a2e;
+      box-shadow: 0 0 15px rgba(0, 0, 0, 0.9), inset 0 0 15px rgba(0,0,0,0.8);
+    }
+
+    .text-crimson {
+      color: #991b1b;
+    }
+    .bg-crimson {
+      background-color: #7f1d1d;
+    }
+    
+    .glow-text {
+      text-shadow: 0 0 8px rgba(220, 38, 38, 0.6);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between relative bg-black text-gray-300 overflow-x-hidden selection:bg-red-900 selection:text-white">
+
+  <!-- Background Fog Canvas -->
+  <canvas id="fog-canvas"></canvas>
+
+  <!-- Flashlight Ambient Overlay -->
+  <div id="flashlight-overlay" class="off"></div>
+
+  <!-- Audio Control / Top Bar -->
+  <header class="relative z-50 flex items-center justify-between p-4 border-b border-gray-900 bg-black/80 backdrop-blur-md">
+    <div class="flex items-center space-x-3">
+      <span class="text-xl font-bold tracking-widest text-red-700 font-cinzel glow-text">ECHOES</span>
+      <span class="text-xs text-gray-500 uppercase tracking-widest hidden sm:inline">| 迷霧古宅：遺忘之迴響</span>
+    </div>
+    
+    <div class="flex items-center space-x-4 text-sm">
+      <!-- Flashlight Toggle Button -->
+      <button id="flashlight-btn" class="px-3 py-1.5 rounded border border-gray-800 bg-gray-950 hover:bg-gray-900 text-gray-300 transition flex items-center space-x-2 text-xs">
+        <span id="flashlight-icon">🔦</span>
+        <span id="flashlight-status">手電筒: 關閉</span>
+      </button>
+
+      <!-- Audio Mute Button -->
+      <button id="audio-btn" class="px-3 py-1.5 rounded border border-gray-800 bg-gray-950 hover:bg-gray-900 text-gray-300 transition flex items-center space-x-2 text-xs">
+        <span id="audio-icon">🔇</span>
+        <span id="audio-status">音效: 靜音</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Game Container -->
+  <main class="relative z-20 flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 md:grid-cols-3 gap-6">
+    
+    <!-- Left Column: Status, Map & Inventory -->
+    <section class="space-y-4 md:col-span-1">
+      
+      <!-- Vitals Status Box -->
+      <div class="border-gothic p-4 rounded bg-stone-950/90 relative overflow-hidden">
+        <h2 class="text-xs font-bold text-gray-500 uppercase tracking-widest mb-3 font-cinzel">生存狀態 (Vitals)</h2>
+        
+        <!-- Sanity Bar -->
+        <div class="mb-3">
+          <div class="flex justify-between text-xs mb-1">
+            <span class="text-purple-400">理智值 (Sanity)</span>
+            <span id="sanity-val" class="font-mono text-purple-300">100%</span>
+          </div>
+          <div class="w-full bg-gray-900 rounded-full h-2 overflow-hidden border border-gray-800">
+            <div id="sanity-bar" class="bg-purple-700 h-full transition-all duration-500" style="width: 100%"></div>
+          </div>
+        </div>
+
+        <!-- Flashlight Battery Bar -->
+        <div>
+          <div class="flex justify-between text-xs mb-1">
+            <span class="text-amber-400">手電筒電量 (Battery)</span>
+            <span id="battery-val" class="font-mono text-amber-300">100%</span>
+          </div>
+          <div class="w-full bg-gray-900 rounded-full h-2 overflow-hidden border border-gray-800">
+            <div id="battery-bar" class="bg-amber-600 h-full transition-all duration-300" style="width: 100%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Current Location & Navigation Map Preview -->
+      <div class="border-gothic p-4 rounded bg-stone-950/90">
+        <h2 class="text-xs font-bold text-gray-500 uppercase tracking-widest mb-2 font-cinzel">當前區域 (Location)</h2>
+        <div id="location-name" class="text-lg font-bold text-red-500 tracking-wider mb-1">正門大廳</div>
+        <p id="location-desc" class="text-xs text-gray-400 italic">空氣中飄散著濃重的霉味與古舊木頭的腐爛氣息。</p>
+      </div>
+
+      <!-- Inventory System -->
+      <div class="border-gothic p-4 rounded bg-stone-950/90 min-h-[160px]">
+        <h2 class="text-xs font-bold text-gray-500 uppercase tracking-widest mb-3 font-cinzel">隨身物品 (Inventory)</h2>
+        <div id="inventory-list" class="grid grid-cols-2 gap-2 text-xs">
+          <!-- Inventory items populated dynamically -->
+          <div class="text-gray-600 italic col-span-2 text-center py-4">口袋裡空無一物...</div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- Right Column: Narrative Panel, Interactions, Puzzles -->
+    <section class="md:col-span-2 flex flex-col space-y-4">
+      
+      <!-- Visual Display Area / Scene Canvas -->
+      <div id="scene-display" class="border-gothic rounded bg-stone-950/90 p-6 flex flex-col justify-between min-h-[380px] relative overflow-hidden">
+        
+        <!-- Story / Text Content Block -->
+        <div class="space-y-4 relative z-10">
+          <div id="story-header" class="text-xs tracking-widest text-red-600/80 uppercase font-mono">-- CHAPTER I --</div>
+          <div id="story-text" class="text-sm sm:text-base leading-relaxed text-gray-200 tracking-wide space-y-3 min-h-[140px]">
+            <!-- Dynamic typewriter text will inject here -->
+          </div>
+        </div>
+
+        <!-- Puzzle Interactive Area (Hidden by default) -->
+        <div id="puzzle-box" class="hidden my-4 p-4 border border-red-900/50 bg-black/90 rounded text-center relative z-20">
+          <h3 id="puzzle-title" class="text-sm font-bold text-red-400 mb-2 font-cinzel">古老保險箱密碼鎖</h3>
+          <p id="puzzle-hint" class="text-xs text-gray-400 mb-4">輸入 3 位數密碼解開鎖扣 (暗示：日記中的特別年份)</p>
+          <div class="flex justify-center items-center space-x-2 mb-4">
+            <input type="number" id="puzzle-input" max="999" placeholder="000" class="bg-gray-900 border border-red-800 text-center text-xl font-mono text-red-500 w-28 py-1 rounded focus:outline-none focus:border-red-500">
+            <button id="puzzle-submit-btn" class="px-4 py-2 bg-red-900 hover:bg-red-800 text-white text-xs rounded transition">嘗試解開</button>
+          </div>
+          <button id="puzzle-cancel-btn" class="text-xs text-gray-500 hover:text-gray-300 underline">放棄解謎，退回</button>
+        </div>
+
+        <!-- Dynamic Choice / Action Buttons Container -->
+        <div id="choices-container" class="space-y-2 mt-6 relative z-10">
+          <!-- Choice buttons will be injected here -->
+        </div>
+
+      </div>
+
+      <!-- Log / Event Feed Footer Bar -->
+      <div class="border-gothic p-3 rounded bg-black/80 text-xs font-mono text-gray-500 flex items-center justify-between">
+        <span id="game-status-log">> 你站立在濃霧籠罩的古宅門前。</span>
+        <span id="turn-counter" class="text-gray-600">回合: 1</span>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- Modal Dialog / Document Reader (For inspecting notes & items) -->
+  <div id="modal-overlay" class="fixed inset-0 bg-black/90 z-50 hidden flex items-center justify-center p-4">
+    <div class="border-gothic max-w-lg w-full bg-stone-950 p-6 rounded shadow-2xl relative space-y-4">
+      <h3 id="modal-title" class="text-lg font-bold text-red-500 font-cinzel border-b border-gray-800 pb-2">文件內容</h3>
+      <div id="modal-content" class="text-sm text-gray-300 leading-relaxed font-serif max-h-60 overflow-y-auto pr-2 whitespace-pre-line">
+        <!-- Text content -->
+      </div>
+      <div class="text-right pt-2">
+        <button id="modal-close-btn" class="px-4 py-1.5 bg-gray-900 hover:bg-gray-800 text-gray-300 text-xs rounded border border-gray-700">合上文件</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="relative z-20 text-center py-3 text-xs text-gray-700 border-t border-gray-900">
+    《迷霧古宅：遺忘之迴響》 &copy; 2026 暗黑探索體驗 | Web Audio Synthesized
+  </footer>
+
+  <!-- Web Audio Synth & Game Core Engine Script -->
+  <script>
+    /* ==========================================================================
+       1. WEB AUDIO API SYNTHESIZER (No External Assets Required)
+       ========================================================================== */
+    class AudioEngine {
+      constructor() {
+        this.ctx = null;
+        this.isMuted = true;
+        this.ambientOsc = null;
+        this.heartbeatTimer = null;
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AudioContext = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AudioContext();
+        }
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+
+      toggleMute() {
+        this.init();
+        this.isMuted = !this.isMuted;
+        if (this.isMuted) {
+          this.stopAmbient();
+          this.stopHeartbeat();
+        } else {
+          this.startAmbient();
+        }
+        return !this.isMuted;
+      }
+
+      // Low Frequency Dark Drone Ambient
+      startAmbient() {
+        if (this.isMuted || !this.ctx) return;
+        try {
+          this.ambientOsc = this.ctx.createOscillator();
+          const gainNode = this.ctx.createGain();
+          
+          this.ambientOsc.type = 'sawtooth';
+          this.ambientOsc.frequency.setValueAtTime(55, this.ctx.currentTime); // Low A
+
+          // Low pass filter to create gloomy rumble
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(140, this.ctx.currentTime);
+
+          gainNode.gain.setValueAtTime(0.08, this.ctx.currentTime);
+
+          this.ambientOsc.connect(filter);
+          filter.connect(gainNode);
+          gainNode.connect(this.ctx.destination);
+
+          this.ambientOsc.start();
+        } catch(e){}
+      }
+
+      stopAmbient() {
+        if (this.ambientOsc) {
+          try { this.ambientOsc.stop(); } catch(e){}
+          this.ambientOsc = null;
+        }
+      }
+
+      // Play short UI click sound
+      playClick() {
+        if (this.isMuted || !this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(400, this.ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(80, this.ctx.currentTime + 0.05);
+        
+        gain.gain.setValueAtTime(0.15, this.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.05);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start();
+        osc.stop(this.ctx.currentTime + 0.05);
+      }
+
+      // Play creepy horror sting / scare synth
+      playSting() {
+        if (this.isMuted || !this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(800, this.ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(120, this.ctx.currentTime + 0.6);
+
+        gain.gain.setValueAtTime(0.3, this.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.6);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start();
+        osc.stop(this.ctx.currentTime + 0.6);
+      }
+
+      // Play Flashlight Switch Toggle
+      playToggle() {
+        if (this.isMuted || !this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(1200, this.ctx.currentTime);
+        osc.frequency.setValueAtTime(300, this.ctx.currentTime + 0.02);
+
+        gain.gain.setValueAtTime(0.1, this.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.04);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start();
+        osc.stop(this.ctx.currentTime + 0.04);
+      }
+
+      // Trigger low sanity heartbeat loop
+      setHeartbeat(enable) {
+        if (enable && !this.heartbeatTimer && !this.isMuted) {
+          this.heartbeatTimer = setInterval(() => this.playPulse(), 1000);
+        } else if (!enable && this.heartbeatTimer) {
+          clearInterval(this.heartbeatTimer);
+          this.heartbeatTimer = null;
+        }
+      }
+
+      playPulse() {
+        if (this.isMuted || !this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(60, this.ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(30, this.ctx.currentTime + 0.15);
+
+        gain.gain.setValueAtTime(0.4, this.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.15);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start();
+        osc.stop(this.ctx.currentTime + 0.15);
+      }
+    }
+
+    const audio = new AudioEngine();
+
+    /* ==========================================================================
+       2. FOG CANVAS & DUST PARTICLES ANIMATION
+       ========================================================================== */
+    const canvas = document.getElementById('fog-canvas');
+    const ctx = canvas.getContext('2d');
+    let particles = [];
+
+    function resizeCanvas() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    class Particle {
+      constructor() {
+        this.reset();
+      }
+      reset() {
+        this.x = Math.random() * canvas.width;
+        this.y = Math.random() * canvas.height;
+        this.size = Math.random() * 2.5 + 0.5;
+        this.speedX = Math.random() * 0.4 - 0.2;
+        this.speedY = Math.random() * 0.3 - 0.15;
+        this.alpha = Math.random() * 0.5 + 0.1;
+      }
+      update() {
+        this.x += this.speedX;
+        this.y += this.speedY;
+        if (this.x < 0 || this.x > canvas.width || this.y < 0 || this.y > canvas.height) {
+          this.reset();
+        }
+      }
+      draw() {
+        ctx.fillStyle = `rgba(180, 180, 200, ${this.alpha})`;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    for (let i = 0; i < 65; i++) {
+      particles.push(new Particle());
+    }
+
+    function animateFog() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      particles.forEach(p => {
+        p.update();
+        p.draw();
+      });
+      requestAnimationFrame(animateFog);
+    }
+    animateFog();
+
+    /* ==========================================================================
+       3. FLASHLIGHT & CURSOR LOGIC
+       ========================================================================== */
+    const overlay = document.getElementById('flashlight-overlay');
+    document.addEventListener('mousemove', (e) => {
+      overlay.style.setProperty('--cursor-x', `${e.clientX}px`);
+      overlay.style.setProperty('--cursor-y', `${e.clientY}px`);
+    });
+    document.addEventListener('touchmove', (e) => {
+      if (e.touches.length > 0) {
+        overlay.style.setProperty('--cursor-x', `${e.touches[0].clientX}px`);
+        overlay.style.setProperty('--cursor-y', `${e.touches[0].clientY}px`);
+      }
+    });
+
+    /* ==========================================================================
+       4. GAME STATE & STORY DATA
+       ========================================================================== */
+    const state = {
+      sanity: 100,
+      battery: 100,
+      flashlightOn: false,
+      turn: 1,
+      currentRoom: 'entrance',
+      inventory: [],
+      flags: {
+        readJournal: false,
+        unlockedSafe: false,
+        foundMainKey: false,
+        basementDoorOpen: false,
+        statueExamined: false,
+        metGhost: false
+      }
+    };
+
+    const itemsData = {
+      lighter: { name: '老舊黃銅打火機', desc: '金屬表面微溫，點燃時能帶來微弱的安心感（可恢復少量理智）。' },
+      battery: { name: '備用乾電池', desc: '可用於為手電筒補充 50% 的電量。' },
+      journal: { name: '受潮的皮革日記', desc: '記載著古宅前主人最後的瘋狂紀錄。其中寫著：「當月亮被遮蔽，1897 年的血詛將再現…」' },
+      safeKey: { name: '黃銅小鑰匙', desc: '精緻的古老鑰匙，似乎用於打開某個保險箱或小盒子。' },
+      mainKey: { name: '古宅大門鑰匙', desc: '沉重且生鏽的大鐵鑰匙，能打開大門 escape 出去！' }
+    };
+
+    // Rooms & Story Nodes Definition
+    const rooms = {
+      entrance: {
+        name: '正門大廳 (Entrance Hall)',
+        desc: '這座宏偉的大廳如今籠罩在黑沉沉的死寂中。巨大吊燈搖搖欲墜，地面鋪滿厚重的灰塵與枯葉。厚重的木質大門在身後被死死鎖住。',
+        header: '-- 第一章：落入深淵 --',
+        getChoices: () => {
+          const choices = [
+            { text: '走向二樓畫廊', target: 'gallery', action: () => audio.playClick() },
+            { text: '探索一樓東側書房', target: 'study', action: () => audio.playClick() },
+            { text: '前往西側地下室入口', target: 'basement_door', action: () => audio.playClick() }
+          ];
+
+          if (state.flags.foundMainKey) {
+            choices.unshift({
+              text: '【使用大門鑰匙】嘗試打開古宅大門逃生',
+              target: 'ending_escape',
+              action: () => audio.playSting()
+            });
+          }
+          return choices;
+        }
+      },
+
+      gallery: {
+        name: '二樓肖像畫廊 (Portrait Gallery)',
+        desc: '長廊兩側掛滿了古宅歷代主人的油畫肖像。在黑暗中，畫中人物的眼睛彷彿正隨著你的腳步移轉…空氣變得冰冷異常。',
+        header: '-- 畫廊的監視 --',
+        getChoices: () => {
+          const choices = [
+            { text: '仔細檢查牆上最大的一幅男爵肖像畫', target: 'inspect_painting' },
+            { text: '搜尋長廊盡頭的裝飾雕像', target: 'inspect_statue' },
+            { text: '返回正門大廳', target: 'entrance' }
+          ];
+          return choices;
+        }
+      },
+
+      inspect_painting: {
+        name: '男爵肖像畫 (Baron Portrait)',
+        desc: '你湊近油畫。男爵臉上的肌肉似乎在微不可察地蠕動！油畫右下角有一行小字批註：「1897 年冬，一切皆歸於虛無」。',
+        header: '-- 異常的畫作 --',
+        getChoices: () => {
+          if (!state.flags.readJournal && !state.inventory.includes('journal')) {
+            return [
+              { 
+                text: '發現畫框縫隙藏著一本東西！【獲得：受潮的皮革日記】', 
+                target: 'gallery',
+                action: () => {
+                  addItem('journal');
+                  state.flags.readJournal = true;
+                  modifySanity(-5);
+                }
+              },
+              { text: '後退離開畫像', target: 'gallery' }
+            ];
+          }
+          return [{ text: '後退回到畫廊', target: 'gallery' }];
+        }
+      },
+
+      inspect_statue: {
+        name: '大理石雕像 (Marble Statue)',
+        desc: '雕像刻著一位哭泣的少女。她的雙眼凹陷，眼角竟然流出了乾涸的黑色血痕。底座似乎有一個小型密碼鎖保險箱！',
+        header: '-- 哭泣少女 --',
+        getChoices: () => {
+          const choices = [];
+          if (!state.flags.unlockedSafe) {
+            choices.push({
+              text: '【嘗試解開保險箱】',
+              action: () => triggerPuzzle('safe')
+            });
+          } else {
+            choices.push({ text: '保險箱已經被開啟，裡面空的了。' });
+          }
+          choices.push({ text: '回到畫廊長廊', target: 'gallery' });
+          return choices;
+        }
+      },
+
+      study: {
+        name: '沉寂書房 (Abandoned Study)',
+        desc: '書架倒塌，滿地散落著泛黃書籍。房間中央有一張厚重的大理石書桌，上面擺放著許久未熄滅的燭台。',
+        header: '-- 密室線索 --',
+        getChoices: () => {
+          const choices = [
+            { text: '翻找書桌抽屜', target: 'search_desk' },
+            { text: '返回正門大廳', target: 'entrance' }
+          ];
+          return choices;
+        }
+      },
+
+      search_desk: {
+        name: '書桌抽屜 (Study Desk)',
+        desc: '你在抽屜深處找到了幾樣遺留物品，似乎前人離去得十分倉促。',
+        header: '-- 搜尋物資 --',
+        getChoices: () => {
+          const choices = [];
+          if (!state.inventory.includes('lighter')) {
+            choices.push({
+              text: '【拿取】老舊黃銅打火機',
+              action: () => {
+                addItem('lighter');
+                logStatus('拿取了黃銅打火機。');
+                renderRoom();
+              }
+            });
+          }
+          if (!state.inventory.includes('battery')) {
+            choices.push({
+              text: '【拿取】備用乾電池',
+              action: () => {
+                addItem('battery');
+                logStatus('拿取了備用乾電池。');
+                renderRoom();
+              }
+            });
+          }
+          choices.push({ text: '返回書房中央', target: 'study' });
+          return choices;
+        }
+      },
+
+      basement_door: {
+        name: '地下室鐵門 (Basement Entrance)',
+        desc: '一道沉重的黑鐵門封住了通往地下室的階梯。門上掛著一把巨大的生鏽鎖頭，門縫不斷吹出令人毛骨悚然的陰冷寒風。',
+        header: '-- 通往黑暗深處 --',
+        getChoices: () => {
+          const choices = [];
+          if (state.flags.basementDoorOpen) {
+            choices.push({ text: '【沿階梯向下】進入地下血祭壇', target: 'basement' });
+          } else if (state.inventory.includes('safeKey')) {
+            choices.push({
+              text: '【使用黃銅小鑰匙】開啟地下室鐵門',
+              action: () => {
+                state.flags.basementDoorOpen = true;
+                logStatus('金屬鎖扣發出喀噠聲，地下室鐵門被推開了！');
+                audio.playSting();
+                renderRoom();
+              }
+            });
+          } else {
+            choices.push({ text: '鐵門被牢牢鎖住了，需要小金屬鑰匙。', disabled: true });
+          }
+          choices.push({ text: '退回正門大廳', target: 'entrance' });
+          return choices;
+        }
+      },
+
+      basement: {
+        name: '地下血祭壇 (Underground Altar)',
+        desc: '地下室空氣沉重得讓人無法呼吸。地面繪製著鮮紅色的神秘陣法，中央柱子上掛著一把發光的古老鑰匙。然而，一個模糊的黑色虛影正在角落盤旋！',
+        header: '-- 真相與恐懼 --',
+        getChoices: () => {
+          const choices = [];
+          if (!state.flags.foundMainKey) {
+            choices.push({
+              text: '冒險衝過去搶拿【古宅大門鑰匙】！',
+              action: () => {
+                addItem('mainKey');
+                state.flags.foundMainKey = true;
+                modifySanity(-25);
+                audio.playSting();
+                logStatus('你搶到了大門鑰匙，但虛影發出刺耳嚎叫，重創了你的心智！');
+                renderRoom();
+              }
+            });
+          }
+          choices.push({ text: '逃回地下室鐵門處', target: 'basement_door' });
+          return choices;
+        }
+      },
+
+      // Endings
+      ending_escape: {
+        name: '【結局一：逃出昇天】',
+        desc: '你用生鏽的大鑰匙插進大門鎖孔。隨著伴隨重重的嘎吱聲，古宅大門終於被推開！外面的月光與新鮮空氣湧入。你拼命頭也不回地逃離這座被詛咒的宅邸…你活下來了！',
+        header: '-- FINISH --',
+        getChoices: () => [{ text: '重新開始遊戲', action: () => restartGame() }]
+      },
+      ending_insane: {
+        name: '【結局二：永恆瘋狂】',
+        desc: '你的理智徹底崩潰。耳邊的低語聲變得震耳欲聾，無數張扭曲的臉孔從陰影中蔓延開來。你丟下了手電筒，跪倒在地上，成為這座古宅永遠的遊魂…',
+        header: '-- GAME OVER --',
+        getChoices: () => [{ text: '再試一次', action: () => restartGame() }]
+      }
+    };
+
+    /* ==========================================================================
+       5. CORE GAME CONTROLLER LOGIC
+       ========================================================================== */
+    const storyTextEl = document.getElementById('story-text');
+    const choicesContainer = document.getElementById('choices-container');
+    const sanityVal = document.getElementById('sanity-val');
+    const sanityBar = document.getElementById('sanity-bar');
+    const batteryVal = document.getElementById('battery-val');
+    const batteryBar = document.getElementById('battery-bar');
+    const locationName = document.getElementById('location-name');
+    const locationDesc = document.getElementById('location-desc');
+    const inventoryList = document.getElementById('inventory-list');
+    const statusLog = document.getElementById('game-status-log');
+    const turnCounter = document.getElementById('turn-counter');
+    const puzzleBox = document.getElementById('puzzle-box');
+
+    function logStatus(msg) {
+      statusLog.textContent = `> ${msg}`;
+    }
+
+    function modifySanity(delta) {
+      state.sanity = Math.max(0, Math.min(100, state.sanity + delta));
+      sanityVal.textContent = `${state.sanity}%`;
+      sanityBar.style.width = `${state.sanity}%`;
+
+      if (state.sanity < 30) {
+        document.body.classList.add('sanity-warning');
+        document.body.classList.add('glitch-active');
+        audio.setHeartbeat(true);
+      } else {
+        document.body.classList.remove('sanity-warning');
+        document.body.classList.remove('glitch-active');
+        audio.setHeartbeat(false);
+      }
+
+      if (state.sanity <= 0) {
+        state.currentRoom = 'ending_insane';
+        renderRoom();
+      }
+    }
+
+    function modifyBattery(delta) {
+      state.battery = Math.max(0, Math.min(100, state.battery + delta));
+      batteryVal.textContent = `${state.battery}%`;
+      batteryBar.style.width = `${state.battery}%`;
+
+      if (state.battery <= 0 && state.flashlightOn) {
+        toggleFlashlight(false);
+        logStatus('手電筒電量耗盡熄滅了！');
+      }
+    }
+
+    function toggleFlashlight(forceState) {
+      state.flashlightOn = forceState !== undefined ? forceState : !state.flashlightOn;
+      audio.playToggle();
+      
+      const btnStatus = document.getElementById('flashlight-status');
+      if (state.flashlightOn) {
+        overlay.classList.remove('off');
+        btnStatus.textContent = '手電筒: 開啟';
+        logStatus('開啟了手電筒，強光照亮了前方。');
+      } else {
+        overlay.classList.add('off');
+        btnStatus.textContent = '手電筒: 關閉';
+        logStatus('關閉了手電筒，陷入黑暗中。');
+      }
+    }
+
+    function addItem(itemKey) {
+      if (!state.inventory.includes(itemKey)) {
+        state.inventory.push(itemKey);
+        renderInventory();
+      }
+    }
+
+    function renderInventory() {
+      inventoryList.innerHTML = '';
+      if (state.inventory.length === 0) {
+        inventoryList.innerHTML = `<div class="text-gray-600 italic col-span-2 text-center py-4">口袋裡空無一物...</div>`;
+        return;
+      }
+
+      state.inventory.forEach(key => {
+        const item = itemsData[key];
+        const div = document.createElement('div');
+        div.className = 'p-2 border border-gray-800 rounded bg-black/60 hover:border-red-900 transition cursor-pointer flex flex-col justify-between';
+        div.innerHTML = `
+          <span class="font-bold text-red-400 text-xs truncate">${item.name}</span>
+          <span class="text-[10px] text-gray-500 mt-1">點擊檢視</span>
+        `;
+        div.onclick = () => useOrInspectItem(key);
+        inventoryList.appendChild(div);
+      });
+    }
+
+    function useOrInspectItem(key) {
+      const item = itemsData[key];
+      if (key === 'lighter') {
+        modifySanity(10);
+        logStatus('你點燃了打火機，溫暖的光芒撫平了焦慮 (+10% 理智)。');
+      } else if (key === 'battery') {
+        modifyBattery(50);
+        state.inventory = state.inventory.filter(i => i !== 'battery');
+        renderInventory();
+        logStatus('更換了手電筒電池 (+50% 電量)。');
+      } else {
+        openModal(item.name, item.desc);
+      }
+    }
+
+    // Modal Document Viewer
+    const modalOverlay = document.getElementById('modal-overlay');
+    function openModal(title, text) {
+      document.getElementById('modal-title').textContent = title;
+      document.getElementById('modal-content').textContent = text;
+      modalOverlay.classList.remove('hidden');
+    }
+    document.getElementById('modal-close-btn').onclick = () => modalOverlay.classList.add('hidden');
+
+    /* Typewriter Narrative Effect */
+    let typeInterval = null;
+    function typeWriter(text, element, speed = 25) {
+      clearInterval(typeInterval);
+      element.innerHTML = '';
+      let i = 0;
+      typeInterval = setInterval(() => {
+        if (i < text.length) {
+          element.innerHTML += text.charAt(i);
+          i++;
+        } else {
+          clearInterval(typeInterval);
+        }
+      }, speed);
+    }
+
+    /* Render Current Room Logic */
+    function renderRoom() {
+      const room = rooms[state.currentRoom];
+      
+      // Update UI Header & Location
+      document.getElementById('story-header').textContent = room.header || '-- 探索中 --';
+      locationName.textContent = room.name;
+      locationDesc.textContent = room.desc;
+
+      // Typewriter story narration
+      typeWriter(room.desc, storyTextEl);
+
+      // Handle flashlight consumption per turn
+      if (state.flashlightOn) {
+        modifyBattery(-4);
+      } else {
+        // Darkness slowly drains sanity
+        modifySanity(-2);
+      }
+
+      // Hide puzzle box by default
+      puzzleBox.classList.add('hidden');
+
+      // Populate Choice Buttons
+      choicesContainer.innerHTML = '';
+      const choices = room.getChoices();
+
+      choices.forEach(ch => {
+        const btn = document.createElement('button');
+        btn.className = 'w-full text-left p-3 rounded border border-gray-800 bg-gray-950/80 hover:bg-red-950/40 hover:border-red-800 transition duration-200 text-xs sm:text-sm text-gray-300 flex items-center justify-between group';
+        if (ch.disabled) {
+          btn.classList.add('opacity-50', 'cursor-not-allowed');
+          btn.disabled = true;
+        }
+
+        btn.innerHTML = `
+          <span>${ch.text}</span>
+          <span class="text-gray-600 group-hover:text-red-500 font-mono text-xs">➔</span>
+        `;
+
+        btn.onclick = () => {
+          if (ch.action) ch.action();
+          if (ch.target) {
+            state.currentRoom = ch.target;
+            state.turn++;
+            turnCounter.textContent = `回合: ${state.turn}`;
+            renderRoom();
+          }
+        };
+
+        choicesContainer.appendChild(btn);
+      });
+    }
+
+    /* Interactive Puzzle Logic */
+    function triggerPuzzle(type) {
+      if (type === 'safe') {
+        puzzleBox.classList.remove('hidden');
+        document.getElementById('puzzle-submit-btn').onclick = () => {
+          const val = document.getElementById('puzzle-input').value;
+          if (val === '1897') {
+            audio.playSting();
+            state.flags.unlockedSafe = true;
+            addItem('safeKey');
+            logStatus('密碼正確！保險箱解開，獲得了【黃銅小鑰匙】！');
+            puzzleBox.classList.add('hidden');
+            renderRoom();
+          } else {
+            modifySanity(-5);
+            logStatus('密碼錯誤！鎖扣發出刺耳聲響 (-5% 理智)。');
+          }
+        };
+      }
+    }
+
+    document.getElementById('puzzle-cancel-btn').onclick = () => {
+      puzzleBox.classList.add('hidden');
+    };
+
+    function restartGame() {
+      state.sanity = 100;
+      state.battery = 100;
+      state.flashlightOn = false;
+      state.turn = 1;
+      state.currentRoom = 'entrance';
+      state.inventory = [];
+      state.flags = {
+        readJournal: false,
+        unlockedSafe: false,
+        foundMainKey: false,
+        basementDoorOpen: false,
+        statueExamined: false,
+        metGhost: false
+      };
+      modifySanity(0);
+      modifyBattery(0);
+      renderInventory();
+      renderRoom();
+    }
+
+    /* Event Listeners Setup */
+    document.getElementById('flashlight-btn').onclick = () => toggleFlashlight();
+    
+    const audioBtn = document.getElementById('audio-btn');
+    audioBtn.onclick = () => {
+      const active = audio.toggleMute();
+      document.getElementById('audio-icon').textContent = active ? '🔊' : '🔇';
+      document.getElementById('audio-status').textContent = active ? '音效: 開啟' : '音效: 靜音';
+    };
+
+    // Initialize Game
+    window.onload = () => {
+      renderInventory();
+      renderRoom();
+    };
+  </script>
+</body>
+</html>
+```
